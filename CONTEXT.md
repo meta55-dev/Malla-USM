@@ -162,8 +162,9 @@ flowchart TD
 Malla_USM/
 ├── .github/
 │   └── workflows/
-│       ├── deploy.yml                      # Pipeline CI/CD automático para GitHub Pages
-│       └── sync-data.yml                   # Sincronización periódica de datos upstream SIGA
+│       ├── deploy.yml                      # CI/CD: Sync diario upstream (08:35 UTC), tests y GitHub Pages
+│       ├── pr-check.yml                    # Validación obligatoria de tests y build en PRs
+│       └── sync-data.yml                   # Sync manual de snapshot al repo o scraper autónomo SIGA
 ├── docs/
 │   └── SIGA_SCRAPER_ARCHITECTURE.md        # Arquitectura del scraper de SIGA USM y endpoints JSP
 ├── public/                                 # Recursos estáticos servidos directamente

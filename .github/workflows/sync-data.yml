@@ -1,9 +1,10 @@
-name: Sincronizar Datos USM (Híbrido Upstream / SIGA Fallback)
+# Las actualizaciones diarias automáticas de horarios hacia GitHub Pages se ejecutan
+# en `.github/workflows/deploy.yml` (`cron: '35 8 * * *'`). Este workflow queda
+# reservado para actualizar manualmente el snapshot del repositorio o ejecutar el
+# scraper autónomo SIGA de contingencia mediante Pull Request.
+name: Sincronizar Snapshot al Repositorio (Manual / Fallback SIGA)
 
 on:
-  schedule:
-    # Sincronización periódica diaria a las 06:00 y 18:00 UTC
-    - cron: '0 6,18 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -27,25 +28,25 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configurar Node.js
-        if: ${{ github.event.inputs.mode != 'autonomous' }}
+        if: ${{ inputs.mode != 'autonomous' }}
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
       - name: Sincronizar desde Mirror Upstream (Opción C Primaria)
         id: sync_upstream
-        if: ${{ github.event.inputs.mode != 'autonomous' }}
+        if: ${{ inputs.mode != 'autonomous' }}
         continue-on-error: true
         run: node scripts/sync-upstream-data.mjs
 
       - name: Configurar Python (Fallback Autónomo SIGA)
-        if: ${{ github.event.inputs.mode == 'autonomous' || steps.sync_upstream.outcome == 'failure' }}
+        if: ${{ inputs.mode == 'autonomous' || steps.sync_upstream.outcome == 'failure' }}
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Ejecutar Scraper Autónomo SIGA (Contingencia)
-        if: ${{ github.event.inputs.mode == 'autonomous' || steps.sync_upstream.outcome == 'failure' }}
+        if: ${{ inputs.mode == 'autonomous' || steps.sync_upstream.outcome == 'failure' }}
         env:
           SIGA_LOGIN: ${{ secrets.SIGA_LOGIN }}
           SIGA_SERVER: ${{ secrets.SIGA_SERVER }}
@@ -54,26 +55,26 @@ jobs:
         run: |
           pip install -r scripts/siga-scraper/requirements.txt
           python scripts/siga-scraper/generar.py --programas
-          if [ -n "$SIGA_LOGIN" ] && [ -n "$SIGA_PASSWD" ]; then
+          if [ -n "$SIGA_LOGIN" ] && [ -n "$SIGA_SERVER" ] && [ -n "$SIGA_PASSWD" ]; then
             python scripts/siga-scraper/generar.py --ramos --carreras
           else
-            echo "Credenciales SIGA no configuradas en Secrets; sólo se actualizaron programas públicos OAI."
+            echo "Credenciales SIGA (SIGA_LOGIN, SIGA_SERVER, SIGA_PASSWD) incompletas en Secrets; sólo se actualizaron programas públicos OAI."
           fi
 
       - name: Crear Pull Request con catálogos actualizados
         id: create_pr
-        continue-on-error: true
         uses: peter-evans/create-pull-request@v6
         with:
+          token: ${{ secrets.GH_PAT_SYNC || github.token }}
           commit-message: "chore(data): sincronización automática de catálogos USM"
           branch: "automation/sync-catalogos"
           title: "chore(data): sincronización automática de catálogos USM"
           body: |
-            Sincronización periódica automática de catálogos y horarios USM generada por GitHub Actions.
+            Sincronización manual/contingencia de catálogos y horarios USM generada por GitHub Actions.
             - Actualizaciones detectadas en `public/data/*.json`.
           delete-branch: true
 
       - name: Advertir si no se pudo crear PR automáticamente
-        if: ${{ steps.create_pr.outcome == 'failure' }}
+        if: ${{ failure() && steps.create_pr.outcome == 'failure' }}
         run: |
-          echo "::warning::No se pudo crear el Pull Request automático. Verifica en Settings > Actions > General que esté habilitado 'Allow GitHub Actions to create and approve pull requests'."
+          echo "::error::No se pudo crear el Pull Request automático. Habilita 'Allow GitHub Actions to create and approve pull requests' en Settings > Actions > General, o configura el secret GH_PAT_SYNC con permisos de repositorio/PR."

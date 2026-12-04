@@ -88,9 +88,9 @@ El código se organiza modularmente separando presentación, dominios matemátic
 ```
 Malla-USM/
 ├── .github/workflows/
-│   ├── deploy.yml                   # CI/CD: Pruebas y despliegue a GitHub Pages en main
+│   ├── deploy.yml                   # CI/CD: Sync diario de horarios (08:35 UTC), tests y GitHub Pages
 │   ├── pr-check.yml                 # CI/CD: Validación obligatoria de tests y build en PRs
-│   └── sync-data.yml                # Cron CI/CD: Sincronización periódica y PR automática
+│   └── sync-data.yml                # Manual / Contingencia: Snapshot PR o scraper autónomo SIGA
 ├── docs/                            # Documentación técnica y especificaciones formales
 │   ├── CRITICAL_PATH_PLANNER_SPEC.md# Especificación del grafo DAG y ruta crítica
 │   ├── SCHEDULE_OPTIMIZER_SPEC.md   # Modelo de máscaras de 24 bits y optimización
