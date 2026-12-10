@@ -164,7 +164,7 @@ Malla_USM/
 │   └── workflows/
 │       ├── deploy.yml                      # CI/CD: Sync diario upstream (08:35 UTC), tests y GitHub Pages
 │       ├── pr-check.yml                    # Validación obligatoria de tests y build en PRs
-│       └── sync-data.yml                   # Sync manual de snapshot al repo o scraper autónomo SIGA
+│       └── sync-data.yml                   # Cron diario (08:20 UTC): Commit directo a main (GH_PAT_SYNC) o PR / fallback SIGA
 ├── docs/
 │   └── SIGA_SCRAPER_ARCHITECTURE.md        # Arquitectura del scraper de SIGA USM y endpoints JSP
 ├── public/                                 # Recursos estáticos servidos directamente

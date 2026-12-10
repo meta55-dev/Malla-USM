@@ -1,10 +1,14 @@
-# Las actualizaciones diarias automáticas de horarios hacia GitHub Pages se ejecutan
-# en `.github/workflows/deploy.yml` (`cron: '35 8 * * *'`). Este workflow queda
-# reservado para actualizar manualmente el snapshot del repositorio o ejecutar el
-# scraper autónomo SIGA de contingencia mediante Pull Request.
-name: Sincronizar Snapshot al Repositorio (Manual / Fallback SIGA)
+# Sincroniza diariamente (08:20 UTC) los catálogos USM desde `AlvinIsCrack/horario-usm`
+# hacia `public/data/` en el repositorio:
+# - Con el secret `GH_PAT_SYNC` (PAT de admin con bypass en `main`): publica el commit
+#   diario directamente en `main` (lo que además dispara `.github/workflows/deploy.yml`).
+# - Sin `GH_PAT_SYNC` (o si `delivery=pr`): crea/actualiza un Pull Request automático.
+name: Sincronizar Datos USM (Diario al Repositorio / Fallback SIGA)
 
 on:
+  schedule:
+    # Sincronización diaria automática a las 08:20 UTC (05:20 CLST / 04:20 CLT)
+    - cron: '20 8 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -15,10 +19,22 @@ on:
         options:
           - upstream
           - autonomous
+      delivery:
+        description: 'Entrega de cambios: "auto" (push directo si existe GH_PAT_SYNC, si no PR) o "pr"'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - pr
 
 permissions:
   contents: write
   pull-requests: write
+
+concurrency:
+  group: "sync-data"
+  cancel-in-progress: false
 
 jobs:
   sync-data:
@@ -26,6 +42,8 @@ jobs:
     steps:
       - name: Checkout del repositorio
         uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT_SYNC || github.token }}
 
       - name: Configurar Node.js
         if: ${{ inputs.mode != 'autonomous' }}
@@ -61,20 +79,60 @@ jobs:
             echo "Credenciales SIGA (SIGA_LOGIN, SIGA_SERVER, SIGA_PASSWD) incompletas en Secrets; sólo se actualizaron programas públicos OAI."
           fi
 
-      - name: Crear Pull Request con catálogos actualizados
+      - name: Detectar cambios en catálogos public/data/
+        id: changes
+        run: |
+          if [ -z "$(git status --porcelain public/data/)" ]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No se detectaron cambios en public/data/*.json."
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            git status --short public/data/
+          fi
+
+      - name: Publicar commit directo en main (si GH_PAT_SYNC está configurado)
+        id: direct_push
+        if: ${{ steps.changes.outputs.has_changes == 'true' && inputs.delivery != 'pr' }}
+        env:
+          GH_PAT_SYNC: ${{ secrets.GH_PAT_SYNC }}
+        run: |
+          if [ -z "$GH_PAT_SYNC" ]; then
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "Secret GH_PAT_SYNC no configurado; se continuará con creación de Pull Request."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/*.json
+          git commit -m "chore(data): sincronizacion diaria automatica de catalogos USM"
+
+          if git push origin HEAD:main; then
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+            echo "Commit diario publicado directamente en main."
+          else
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No se pudo hacer push directo a main con GH_PAT_SYNC (revisa permisos de bypass en la regla de main); intentando crear Pull Request..."
+            git reset --mixed HEAD~1
+          fi
+
+      - name: Crear Pull Request con catálogos actualizados (fallback)
         id: create_pr
+        if: ${{ steps.changes.outputs.has_changes == 'true' && steps.direct_push.outputs.pushed != 'true' }}
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.GH_PAT_SYNC || github.token }}
-          commit-message: "chore(data): sincronización automática de catálogos USM"
+          add-paths: |
+            public/data/*.json
+          commit-message: "chore(data): sincronizacion diaria automatica de catalogos USM"
           branch: "automation/sync-catalogos"
-          title: "chore(data): sincronización automática de catálogos USM"
+          title: "chore(data): sincronizacion diaria automatica de catalogos USM"
           body: |
-            Sincronización manual/contingencia de catálogos y horarios USM generada por GitHub Actions.
+            Sincronización diaria automática de catálogos y horarios USM generada por GitHub Actions.
             - Actualizaciones detectadas en `public/data/*.json`.
           delete-branch: true
 
-      - name: Advertir si no se pudo crear PR automáticamente
+      - name: Reportar configuración faltante si falló la entrega
         if: ${{ failure() && steps.create_pr.outcome == 'failure' }}
         run: |
-          echo "::error::No se pudo crear el Pull Request automático. Habilita 'Allow GitHub Actions to create and approve pull requests' en Settings > Actions > General, o configura el secret GH_PAT_SYNC con permisos de repositorio/PR."
+          echo "::error::No se pudo publicar el commit diario en main ni crear el Pull Request automático. Configura el secret GH_PAT_SYNC (PAT de admin con permiso Contents: Read and write) para commits directos a main, o habilita 'Allow GitHub Actions to create and approve pull requests' en Settings > Actions > General."
